@@ -51,6 +51,7 @@ impl SoftBodySet {
         // real frame and reduced mass.
         Self::update_cluster_proxies(sb, bodies, colliders);
         self.island_events.push(SoftBodyIslandEvent { handle });
+        self.topology_version = self.topology_version.wrapping_add(1);
         Some(index)
     }
 
@@ -144,6 +145,7 @@ impl SoftBodySet {
             (counts, proxy, sb.root_body, last)
         };
         counts.soft_body_removed = last;
+        self.topology_version = self.topology_version.wrapping_add(1);
 
         if last {
             // The last cluster: the soft body goes with it (its proxy is removed by the caller).

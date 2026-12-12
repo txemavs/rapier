@@ -250,13 +250,14 @@ export class SoftBodySet {
         if (!raw) {
             return null;
         }
-        this.mapNewSoftBodies(bodies, colliders);
-        bodies.mapNewBodies(colliders);
-        colliders.mapNewColliders(bodies);
+        this.unmapRemovedSoftBodies();
         bodies.unmapRemovedBodies();
         colliders.unmapRemovedColliders();
         impulseJoints.unmapRemovedJoints();
         multibodyJoints.unmapRemovedJoints();
+        this.mapNewSoftBodies(bodies, colliders);
+        bodies.mapNewBodies(colliders);
+        colliders.mapNewColliders(bodies);
         return new SoftBodyTearEvent(raw);
     }
 
@@ -271,6 +272,15 @@ export class SoftBodySet {
                     handle,
                     new SoftBody(this.raw, bodies, colliders, handle),
                 );
+            }
+        });
+    }
+
+    /** Drops wrappers for soft bodies removed indirectly through their last cluster proxy. */
+    public unmapRemovedSoftBodies() {
+        this.map.forEach((body) => {
+            if (!this.raw.contains(body.handle)) {
+                this.map.delete(body.handle);
             }
         });
     }

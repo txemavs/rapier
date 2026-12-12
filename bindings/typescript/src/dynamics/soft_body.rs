@@ -1179,6 +1179,10 @@ impl RawSoftBodySet {
         self.0.len()
     }
 
+    pub fn topologyVersion(&self) -> u32 {
+        self.0.topology_version()
+    }
+
     /// Checks if a soft body with the given integer handle exists.
     pub fn contains(&self, handle: FlatHandle) -> bool {
         self.0.contains(utils::soft_body_handle(handle))
@@ -1854,5 +1858,41 @@ impl RawSoftBodySet {
 impl Default for RawSoftBodySet {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rapier::pipeline::PhysicsWorld;
+
+    #[test]
+    fn topology_version_tracks_creation_step_tears_and_last_proxy_removal() {
+        let mut world = PhysicsWorld::new();
+        let before = world.soft_bodies.topology_version();
+        world.step();
+        assert_eq!(world.soft_bodies.topology_version(), before);
+        let body = world.insert_soft_body(SoftBodyBuilder::rope(Vector::ZERO, Vector::X * 8.0, 9));
+        let created = world.soft_bodies.topology_version();
+        assert_ne!(created, before);
+        world.step();
+        assert_eq!(world.soft_bodies.topology_version(), created);
+
+        world.soft_bodies[body].tear_edge(4);
+        assert_eq!(world.soft_bodies.topology_version(), created);
+        world.step();
+        let torn = world.soft_bodies.topology_version();
+        assert_ne!(torn, created);
+        let (piece, _) = world.soft_bodies.iter().find(|(h, _)| *h != body).unwrap();
+        world.remove_soft_body(piece).unwrap();
+        let removed = world.soft_bodies.topology_version();
+        assert_ne!(removed, torn);
+        let proxy = world.soft_bodies[body].root_body();
+        world.remove_body(proxy).unwrap();
+        assert!(world.soft_bodies.is_empty());
+        let empty = world.soft_bodies.topology_version();
+        assert_ne!(empty, removed);
+        world.step();
+        assert_eq!(world.soft_bodies.topology_version(), empty);
     }
 }

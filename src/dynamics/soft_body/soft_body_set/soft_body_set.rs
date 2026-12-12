@@ -25,6 +25,9 @@ pub(crate) struct SoftBodyIslandEvent {
 #[cfg_attr(feature = "serde-serialize", derive(Serialize, Deserialize))]
 pub struct SoftBodySet {
     pub(crate) bodies: Arena<SoftBody>,
+    /// Tracks topology edits that may create or remove soft bodies, proxies, or colliders.
+    #[cfg_attr(feature = "serde-serialize", serde(skip))]
+    pub(super) topology_version: u32,
     /// Island-connectivity events (soft body inserted/removed, attachments changed), drained at
     /// the start of the next timestep.
     #[cfg_attr(feature = "serde-serialize", serde(skip))]
@@ -58,6 +61,12 @@ impl SoftBodySet {
     /// Whether this set is empty.
     pub fn is_empty(&self) -> bool {
         self.bodies.is_empty()
+    }
+
+    /// A wrapping counter that changes on successful insertions, removals, cluster edits,
+    /// tears, and cuts. Compare for equality to detect changes within the same set.
+    pub fn topology_version(&self) -> u32 {
+        self.topology_version
     }
 
     /// Whether the given handle identifies a soft body of this set.

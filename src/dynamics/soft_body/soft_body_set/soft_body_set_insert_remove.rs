@@ -137,6 +137,7 @@ impl SoftBodySet {
 
         *self.bodies.get_mut(handle.0).unwrap() = soft_body;
         self.island_events.push(SoftBodyIslandEvent { handle });
+        self.topology_version = self.topology_version.wrapping_add(1);
         handle
     }
 
@@ -151,6 +152,7 @@ impl SoftBodySet {
         multibody_joints: &mut MultibodyJointSet,
     ) -> Option<SoftBody> {
         let soft_body = self.bodies.remove(handle.0)?;
+        self.topology_version = self.topology_version.wrapping_add(1);
         // Unlink the attachment and proxy-chain links while the proxies still exist.
         islands.persistent.unlink_soft_body_attachments(handle);
         islands.persistent.unlink_soft_body_proxy_chain(handle);

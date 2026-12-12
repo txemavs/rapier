@@ -21,6 +21,8 @@ import {
     ColliderDesc,
     ColliderHandle,
     ColliderSet,
+    ContactPairBuffers,
+    ContactPairCounts,
     InteractionGroups,
     NarrowPhase,
     PointColliderProjection,
@@ -95,6 +97,7 @@ export class World {
     debugRenderPipeline: DebugRenderPipeline;
     characterControllers: Set<KinematicCharacterController>;
     pidControllers: Set<PidController>;
+    private mappedSoftBodyTopology: number;
 
     // #if DIM3
     vehicleControllers: Set<DynamicRayCastVehicleController>;
@@ -177,6 +180,7 @@ export class World {
         this.impulseJoints = new ImpulseJointSet(rawImpulseJoints);
         this.multibodyJoints = new MultibodyJointSet(rawMultibodyJoints);
         this.softBodies = new SoftBodySet(rawSoftBodies);
+        this.mappedSoftBodyTopology = this.softBodies.raw.topologyVersion();
         this.ccdSolver = new CCDSolver(rawCCDSolver);
         this.physicsPipeline = new PhysicsPipeline(rawPhysicsPipeline);
         this.serializationPipeline = new SerializationPipeline(
@@ -297,8 +301,12 @@ export class World {
             eventQueue,
             hooks,
         );
-        // Tears split pieces off into soft bodies of their own, with proxies and colliders.
-        this.mapNewSoftBodies();
+        // A tear can split off new pieces, and an earlier removal can leave the set empty.
+        if (
+            this.softBodies.raw.topologyVersion() !== this.mappedSoftBodyTopology
+        ) {
+            this.mapNewSoftBodies();
+        }
     }
 
     /**
@@ -307,13 +315,15 @@ export class World {
      * removed. Called by `World.step`.
      */
     public mapNewSoftBodies() {
-        this.softBodies.mapNewSoftBodies(this.bodies, this.colliders);
-        this.bodies.mapNewBodies(this.colliders);
-        this.colliders.mapNewColliders(this.bodies);
+        this.softBodies.unmapRemovedSoftBodies();
         this.bodies.unmapRemovedBodies();
         this.colliders.unmapRemovedColliders();
         this.impulseJoints.unmapRemovedJoints();
         this.multibodyJoints.unmapRemovedJoints();
+        this.softBodies.mapNewSoftBodies(this.bodies, this.colliders);
+        this.bodies.mapNewBodies(this.colliders);
+        this.colliders.mapNewColliders(this.bodies);
+        this.mappedSoftBodyTopology = this.softBodies.raw.topologyVersion();
     }
 
     /**
@@ -1325,6 +1335,11 @@ export class World {
             this.bodies,
             f,
         );
+    }
+
+    /** Copies the current step's active contact pairs. See `NarrowPhase.readContactPairs`. */
+    public readContactPairs(out: ContactPairBuffers): ContactPairCounts {
+        return this.narrowPhase.readContactPairs(this.bodies, out);
     }
 
     /**

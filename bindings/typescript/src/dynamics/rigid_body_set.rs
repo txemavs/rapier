@@ -2,7 +2,9 @@ use crate::dynamics::{RawImpulseJointSet, RawIslandManager, RawMultibodyJointSet
 use crate::geometry::RawColliderSet;
 use crate::math::{RawRotation, RawVector};
 use crate::utils::{self, FlatHandle};
-use rapier::dynamics::{MassProperties, RigidBody, RigidBodyBuilder, RigidBodySet, RigidBodyType};
+use rapier::dynamics::{
+    MassProperties, RigidBody, RigidBodyBuilder, RigidBodyHandle, RigidBodySet, RigidBodyType,
+};
 use rapier::math::Pose;
 use wasm_bindgen::prelude::*;
 
@@ -42,6 +44,11 @@ impl Into<RawRigidBodyType> for RigidBodyType {
 #[wasm_bindgen]
 pub struct RawRigidBodySet(pub(crate) RigidBodySet);
 
+#[cfg(feature = "dim2")]
+const STATE_SIZE: usize = 8;
+#[cfg(feature = "dim3")]
+const STATE_SIZE: usize = 16;
+
 impl RawRigidBodySet {
     pub(crate) fn map<T>(&self, handle: FlatHandle, f: impl FnOnce(&RigidBody) -> T) -> T {
         let body = self.0.get(utils::body_handle(handle)).expect(
@@ -60,6 +67,27 @@ impl RawRigidBodySet {
         );
         f(body)
     }
+
+    fn pack_state(&self, handle: RigidBodyHandle, out: &mut Vec<f32>) -> bool {
+        let Some(body) = self.0.get(handle) else {
+            out.extend([f32::NAN; STATE_SIZE]);
+            return false;
+        };
+
+        let pose = body.position();
+        out.extend_from_slice(&pose.translation.to_array());
+        #[cfg(feature = "dim2")]
+        out.push(pose.rotation.angle());
+        #[cfg(feature = "dim3")]
+        out.extend_from_slice(&pose.rotation.to_array());
+        out.extend_from_slice(&body.linvel().to_array());
+        #[cfg(feature = "dim2")]
+        out.push(body.angvel());
+        #[cfg(feature = "dim3")]
+        out.extend_from_slice(&body.angvel().to_array());
+        out.extend_from_slice(&body.mass_properties().world_com.to_array());
+        true
+    }
 }
 
 #[wasm_bindgen]
@@ -67,6 +95,58 @@ impl RawRigidBodySet {
     #[wasm_bindgen(constructor)]
     pub fn new() -> Self {
         RawRigidBodySet(RigidBodySet::new())
+    }
+
+    pub fn readStates(
+        &self,
+        handles: &js_sys::Float64Array,
+        out: &js_sys::Float32Array,
+        valid: &js_sys::Uint8Array,
+        write_validity: bool,
+    ) -> u32 {
+        let rows = handles.length();
+        if rows == 0
+            || out.length() / (STATE_SIZE as u32) < rows
+            || (write_validity && valid.length() < rows)
+        {
+            return rows;
+        }
+
+        let mut states = Vec::with_capacity(rows as usize * STATE_SIZE);
+        let mut validity = Vec::with_capacity(if write_validity { rows as usize } else { 0 });
+        for handle in handles.to_vec() {
+            let exists = self.pack_state(utils::body_handle(handle), &mut states);
+            if write_validity {
+                validity.push(u8::from(exists));
+            }
+        }
+        out.subarray(0, states.len() as u32).copy_from(&states);
+        if write_validity {
+            valid.subarray(0, rows).copy_from(&validity);
+        }
+        rows
+    }
+
+    pub fn readActiveStates(
+        &self,
+        islands: &RawIslandManager,
+        handles: &js_sys::Float64Array,
+        out: &js_sys::Float32Array,
+    ) -> u32 {
+        let rows = islands.0.num_active_bodies() as u32;
+        if rows == 0 || handles.length() < rows || out.length() / (STATE_SIZE as u32) < rows {
+            return rows;
+        }
+
+        let mut active_handles = Vec::with_capacity(rows as usize);
+        let mut states = Vec::with_capacity(rows as usize * STATE_SIZE);
+        for handle in islands.0.active_bodies() {
+            active_handles.push(utils::flat_handle(handle.0));
+            self.pack_state(handle, &mut states);
+        }
+        handles.subarray(0, rows).copy_from(&active_handles);
+        out.subarray(0, states.len() as u32).copy_from(&states);
+        rows
     }
 
     #[cfg(feature = "dim3")]
@@ -243,5 +323,53 @@ impl RawRigidBodySet {
     pub fn propagateModifiedBodyPositionsToColliders(&mut self, colliders: &mut RawColliderSet) {
         self.0
             .propagate_modified_body_positions_to_colliders(&mut colliders.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rapier::math::Vector;
+    use rapier::pipeline::PhysicsWorld;
+
+    #[test]
+    fn packed_state_matches_body_accessors_and_checks_generation() {
+        let mut world = PhysicsWorld::new();
+        let stale = world.insert_body(RigidBodyBuilder::fixed());
+        world.remove_body(stale).unwrap();
+        #[cfg(feature = "dim2")]
+        let angular = 0.25;
+        #[cfg(feature = "dim3")]
+        let angular = Vector::new(0.25, -0.5, 0.75);
+        let handle = world.insert_body(
+            RigidBodyBuilder::dynamic()
+                .translation(Vector::Y * 4.0)
+                .rotation(angular)
+                .linvel(Vector::X * -2.0)
+                .angvel(angular),
+        );
+        assert_eq!(handle.into_raw_parts().0, stale.into_raw_parts().0);
+        let raw = RawRigidBodySet(world.bodies);
+        let body = &raw.0[handle];
+        let mut expected = Vec::new();
+        expected.extend(body.translation().to_array());
+        #[cfg(feature = "dim2")]
+        expected.push(body.rotation().angle());
+        #[cfg(feature = "dim3")]
+        expected.extend(body.rotation().to_array());
+        expected.extend(body.linvel().to_array());
+        #[cfg(feature = "dim2")]
+        expected.push(body.angvel());
+        #[cfg(feature = "dim3")]
+        expected.extend(body.angvel().to_array());
+        expected.extend(body.center_of_mass().to_array());
+
+        let mut packed = Vec::new();
+        assert!(raw.pack_state(handle, &mut packed));
+        assert!(!raw.pack_state(stale, &mut packed));
+        assert!(raw.pack_state(handle, &mut packed));
+        assert_eq!(&packed[..STATE_SIZE], expected);
+        assert!(packed[STATE_SIZE..2 * STATE_SIZE].iter().all(|v| v.is_nan()));
+        assert_eq!(&packed[2 * STATE_SIZE..], expected);
     }
 }

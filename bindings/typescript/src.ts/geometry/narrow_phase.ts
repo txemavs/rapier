@@ -3,6 +3,33 @@ import {ColliderHandle} from "./collider";
 import {RigidBodySet} from "../dynamics";
 import {Vector, VectorOps, scratchBuffer} from "../math";
 
+/** Buffers for `readContactPairs`. Each offset array starts at zero and has a terminal offset. */
+export interface ContactPairBuffers {
+    /** Two generation-encoded collider handles per pair, in native pair order. */
+    colliderHandles: Float64Array;
+    /** Manifold index for each pair, followed by the total manifold count. */
+    pairManifoldOffsets: Uint32Array;
+    /** Impulse index for each manifold, followed by the total contact count. */
+    manifoldContactOffsets: Uint32Array;
+    /** Solver point index for each manifold, followed by the total solver contact count. */
+    manifoldSolverContactOffsets: Uint32Array;
+    /** One world-space normal per manifold in XY (2D) or XYZ (3D), in native pair orientation. */
+    normals: Float32Array;
+    /** One normal impulse per contact in `TempContactManifold.contactImpulse` order. */
+    impulses: Float32Array;
+    /** One world-space XY (2D) or XYZ (3D) point for each solver contact, in accessor order. */
+    solverContactPoints: Float32Array;
+}
+
+/** Required row counts for `readContactPairs` and whether the buffers were populated. */
+export interface ContactPairCounts {
+    pairs: number;
+    manifolds: number;
+    contacts: number;
+    solverContacts: number;
+    written: boolean;
+}
+
 /**
  * The narrow-phase used for precise collision-detection.
  *
@@ -12,6 +39,7 @@ import {Vector, VectorOps, scratchBuffer} from "../math";
 export class NarrowPhase {
     raw: RawNarrowPhase;
     tempManifold: TempContactManifold;
+    private readonly contactPairCounts = new Uint32Array(4);
 
     /**
      * Release the WASM memory occupied by this narrow-phase.
@@ -89,6 +117,45 @@ export class NarrowPhase {
             }
             rawPair.free();
         }
+    }
+
+    /**
+     * Copies the active contact pairs in the narrow phase after a step. Each pair is emitted
+     * once, in native order, with the same manifolds as `contactPair` called using the emitted
+     * collider order (`flipped` is false). Sensor intersections, inactive candidates and pairs
+     * between two soft surfaces are excluded. A pair can have zero impulses, e.g. when sleeping.
+     *
+     * Contact indices and solver contact indices address separate streams. Solver points are
+     * resolved with transforms from `bodies`, as in `solverContactPoint`.
+     *
+     * Returns the required counts. If any buffer is too small, `written` is false and all
+     * buffers are left untouched. Give each offset buffer one extra entry for its terminal
+     * offset, including for an empty result. Capacity beyond the written ranges is untouched.
+     * The destination ranges must not overlap.
+     */
+    public readContactPairs(
+        bodies: RigidBodySet,
+        out: ContactPairBuffers,
+    ): ContactPairCounts {
+        const counts = this.contactPairCounts;
+        const written = this.raw.readContactPairs(
+            bodies.raw,
+            out.colliderHandles,
+            out.pairManifoldOffsets,
+            out.manifoldContactOffsets,
+            out.manifoldSolverContactOffsets,
+            out.normals,
+            out.impulses,
+            out.solverContactPoints,
+            counts,
+        );
+        return {
+            pairs: counts[0],
+            manifolds: counts[1],
+            contacts: counts[2],
+            solverContacts: counts[3],
+            written,
+        };
     }
 
     /**

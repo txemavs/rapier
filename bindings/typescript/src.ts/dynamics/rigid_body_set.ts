@@ -13,6 +13,16 @@ import {MultibodyJointSet} from "./multibody_joint_set";
 import {IslandManager} from "./island_manager";
 import {SoftBodySet} from "./soft_body_set";
 
+/** Number of Float32 elements in each row written by the rigid-body state readers. */
+// #if DIM2
+export const RIGID_BODY_STATE_STRIDE = 8;
+// #endif
+// #if DIM3
+export const RIGID_BODY_STATE_STRIDE = 16;
+// #endif
+
+const unusedValidity = new Uint8Array(0);
+
 /**
  * A set of rigid bodies that can be handled by a physics pipeline.
  *
@@ -259,6 +269,50 @@ export class RigidBodySet {
         islands.forEachActiveRigidBodyHandle((handle) => {
             f(this.get(handle));
         });
+    }
+
+    /**
+     * Reads one state row per handle in input order. Fill `handles` with the original
+     * `RigidBody.handle` values, including their generation, using a Float64Array.
+     *
+     * Each row stores translation, rotation, linear velocity, angular velocity, then world
+     * center of mass. Vectors are XY in 2D and XYZ in 3D. Rotation is an angle in radians
+     * in 2D and an XYZW quaternion in 3D. Angular velocity is scalar in 2D and XYZ in 3D.
+     * A stale or missing handle gets a row of NaNs. When supplied, `valid` receives 1 for a
+     * live handle or 0 otherwise. Fixed and sleeping bodies can be read by handle.
+     *
+     * Returns the required row count. The buffers are written only if `out` has room for
+     * that many rows of `RIGID_BODY_STATE_STRIDE` elements and `valid`, if supplied, has
+     * room for that many entries. Destination ranges must not overlap. Extra capacity is
+     * left untouched.
+     */
+    public readStates(
+        handles: Float64Array,
+        out: Float32Array,
+        valid?: Uint8Array,
+    ): number {
+        return this.raw.readStates(
+            handles,
+            out,
+            valid ?? unusedValidity,
+            valid != null,
+        );
+    }
+
+    /**
+     * Reads the current active set in `forEachActiveRigidBody` order, using the same state
+     * row layout as `readStates`. `handles` receives the original generation-encoded handles.
+     * Pass the island manager paired with this body set.
+     *
+     * Returns the required row count. Both buffers are written only when both can hold that
+     * many rows. Destination ranges must not overlap. Extra capacity is left untouched.
+     */
+    public readActiveStates(
+        islands: IslandManager,
+        handles: Float64Array,
+        out: Float32Array,
+    ): number {
+        return this.raw.readActiveStates(islands.raw, handles, out);
     }
 
     /**

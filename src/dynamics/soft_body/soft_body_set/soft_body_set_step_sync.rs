@@ -393,6 +393,7 @@ impl SoftBodySet {
         if !change(sb, &mut event) {
             return None;
         }
+        self.topology_version = self.topology_version.wrapping_add(1);
 
         // The clusters the crack ran through come apart with their material, then so does the
         // body: every piece the crack disconnected becomes a soft body of its own.
