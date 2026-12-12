@@ -151,6 +151,8 @@ oorandom = { version = "11", default-features = false }
 tempfile = "3"
 
 [patch.crates-io]
+# Nabla: v0.31.1 plus the GJK simplex tolerance fix (nabla/gjk-simplex-tolerance).
+parry3d = { git = "https://github.com/txemavs/parry", rev = "681ae1b9503fca3f63f0bec381385ea007556789" }
 #xurdf = { path = "../xurdf/xurdf" }
 
 #simba = { path = "../simba" }

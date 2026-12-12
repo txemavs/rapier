@@ -9,6 +9,8 @@ codegen-units = 1
 strip = true # Workaround for https://github.com/bevyengine/bevy/issues/16030 (the bug only happens in 2D)
 
 [patch.crates-io]
+# This is a separate workspace; keep the engine's Nabla pin here as well.
+parry3d = { git = "https://github.com/txemavs/parry", rev = "681ae1b9503fca3f63f0bec381385ea007556789" }
 # Build the JS/Wasm bindings against the rapier crates in this repository rather
 # than the versions published on crates.io, so the bindings always stay in sync
 # with the engine they ship alongside. The build crates' `rapier{2,3}d`

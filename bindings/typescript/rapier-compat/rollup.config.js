@@ -83,11 +83,14 @@ const config = (dim, features_postfix) => {
     };
 };
 
+const selectedVariants = process.env.RAPIER_COMPAT_VARIANTS?.split(/\s+/);
+
 export default [
-    config("2d", "2d"),
-    config("2d", "2d-deterministic"),
-    config("2d", "2d-simd"),
-    config("3d", "3d"),
-    config("3d", "3d-deterministic"),
-    config("3d", "3d-simd"),
-];
+    ["2d", "2d"],
+    ["2d", "2d-deterministic"],
+    ["2d", "2d-simd"],
+    ["3d", "3d"],
+    ["3d", "3d-deterministic"],
+    ["3d", "3d-simd"],
+].filter(([, variant]) => !selectedVariants || selectedVariants.includes(variant))
+    .map(([dim, variant]) => config(dim, variant));

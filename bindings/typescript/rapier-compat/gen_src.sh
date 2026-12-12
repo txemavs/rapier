@@ -40,6 +40,14 @@ do
     feature="${1}d-${2}";
   fi
 
+  # Allow a local build to package only the requested variants.
+  if [ -n "${RAPIER_COMPAT_VARIANTS:-}" ]; then
+    case " $RAPIER_COMPAT_VARIANTS " in
+      *" $feature "*) ;;
+      *) continue ;;
+    esac
+  fi
+
   pkg_dir="./builds/${feature}/pkg"
   dist_dir="${pkg_dir}/dist"
 

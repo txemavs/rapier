@@ -8,5 +8,9 @@
         "typescript": "4.8.4",
         "wasm-opt": "1.4.0",
         "wasm-pack": "0.12.1"
+    },
+    "allowScripts": {
+        "wasm-pack@0.12.1": true,
+        "wasm-opt@1.4.0": true
     }
 }

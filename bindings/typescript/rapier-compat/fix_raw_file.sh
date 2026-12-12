@@ -5,6 +5,13 @@ for feature in \
 3d 3d-deterministic 3d-simd
 do
 
+if [ -n "${RAPIER_COMPAT_VARIANTS:-}" ]; then
+    case " $RAPIER_COMPAT_VARIANTS " in
+        *" $feature "*) ;;
+        *) continue ;;
+    esac
+fi
+
 # The wasm-bindgen module is always named after the crate (rapier_wasm2d/rapier_wasm3d),
 # whatever the feature variant (-deterministic/-simd) of the build.
 dimension="${feature%%-*}"
